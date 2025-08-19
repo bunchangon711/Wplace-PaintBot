@@ -310,8 +310,21 @@
       const ctx = canvas.getContext('2d');
       if (!ctx) return null;
       
+      // Convert page coordinates to canvas pixel coordinates
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      
+      const pixelX = Math.floor((canvasX - rect.left) * scaleX);
+      const pixelY = Math.floor((canvasY - rect.top) * scaleY);
+      
+      // Make sure coordinates are within canvas bounds
+      if (pixelX < 0 || pixelY < 0 || pixelX >= canvas.width || pixelY >= canvas.height) {
+        return null;
+      }
+      
       // Read a single pixel
-      const imageData = ctx.getImageData(canvasX, canvasY, 1, 1);
+      const imageData = ctx.getImageData(pixelX, pixelY, 1, 1);
       const data = imageData.data;
       
       return [data[0], data[1], data[2]]; // RGB
@@ -329,7 +342,14 @@
     if (!currentColor) return false; // If we can't read, assume not correct
     
     const distance = U.colorDist(currentColor, targetRgb);
-    return distance <= state.colorTolerance;
+    const isCorrect = distance <= state.colorTolerance;
+    
+    // Debug logging - enabled for testing
+    if (Math.random() < 0.02) { // Log 2% of checks to avoid spam
+      U.log(`Color check at (${canvasX.toFixed(0)}, ${canvasY.toFixed(0)}): current [${currentColor.join(',')}] vs target [${targetRgb.join(',')}], distance: ${distance.toFixed(1)}, tolerance: ${state.colorTolerance}, correct: ${isCorrect}`);
+    }
+    
+    return isCorrect;
   }
 
   // ===== Palette =====
@@ -1164,12 +1184,18 @@
     if(state.skipCorrectColors) {
       const canvas = getTargetCanvas();
       if(canvas) {
-        const testColor = getCanvasPixelColor(10, 10);
+        const rect = canvas.getBoundingClientRect();
+        // Test at the center of the canvas
+        const testX = rect.left + rect.width / 2;
+        const testY = rect.top + rect.height / 2;
+        const testColor = getCanvasPixelColor(testX, testY);
         if(!testColor) {
           U.log('Warning: Canvas color reading is not available. Color optimization will be disabled for this session.');
+          showToast('Canvas color reading failed - color optimization disabled', 'warn', 2000);
           state.skipCorrectColors = false;
         } else {
-          U.log(`Canvas color reading is working. Color optimization enabled with tolerance: ${state.colorTolerance}`);
+          U.log(`Canvas color reading is working. Canvas: ${canvas.width}x${canvas.height}, displayed: ${rect.width.toFixed(1)}x${rect.height.toFixed(1)}`);
+          U.log(`Test pixel at (${testX.toFixed(0)}, ${testY.toFixed(0)}) = [${testColor.join(',')}]. Color optimization enabled with tolerance: ${state.colorTolerance}`);
         }
       }
     }
