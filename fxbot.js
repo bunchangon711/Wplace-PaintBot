@@ -305,10 +305,16 @@
   function getCanvasPixelColor(canvasX, canvasY) {
     try {
       const canvas = getTargetCanvas();
-      if (!canvas) return null;
+      if (!canvas) {
+        U.log('getCanvasPixelColor: No canvas found');
+        return null;
+      }
       
       const ctx = canvas.getContext('2d');
-      if (!ctx) return null;
+      if (!ctx) {
+        U.log('getCanvasPixelColor: No context available');
+        return null;
+      }
       
       // Convert page coordinates to canvas pixel coordinates
       const rect = canvas.getBoundingClientRect();
@@ -320,6 +326,7 @@
       
       // Make sure coordinates are within canvas bounds
       if (pixelX < 0 || pixelY < 0 || pixelX >= canvas.width || pixelY >= canvas.height) {
+        U.log(`getCanvasPixelColor: Coordinates out of bounds: (${pixelX}, ${pixelY}) vs canvas size (${canvas.width}, ${canvas.height})`);
         return null;
       }
       
@@ -330,7 +337,7 @@
       return [data[0], data[1], data[2]]; // RGB
     } catch (e) {
       // Canvas might be tainted or inaccessible
-      // This is common in some browser contexts, so we fail silently
+      U.log('getCanvasPixelColor error:', e.message);
       return null;
     }
   }
@@ -339,7 +346,13 @@
     if (!state.skipCorrectColors) return false;
     
     const currentColor = getCanvasPixelColor(canvasX, canvasY);
-    if (!currentColor) return false; // If we can't read, assume not correct
+    if (!currentColor) {
+      // Log why we can't read the color (first few times only)
+      if (state.skippedCorrectCount <= 3) {
+        U.log(`Cannot read canvas color at (${canvasX}, ${canvasY}) - assuming not correct`);
+      }
+      return false; // If we can't read, assume not correct
+    }
     
     const distance = U.colorDist(currentColor, targetRgb);
     const isCorrect = distance <= state.colorTolerance;
@@ -911,6 +924,10 @@
     state.palette=extractPalette(); state.colorCache.clear();
     if(!state.palette.length){ showToast(t('openPalette'), 'warn'); }
     state.queue=[]; state.painted=state.queuePtr||0; state.skippedCorrectCount=0;
+    
+    // Debug: Log optimization status
+    U.log(`Building queue with color optimization: ${state.skipCorrectColors ? 'ENABLED' : 'DISABLED'} (tolerance: ${state.colorTolerance})`);
+    
     const w=state.imgWidth, h=state.imgHeight, data=state.imgData?.data; if(!data) return;
     const wantByColor=state.order==='bycolor'; const buckets=new Map();
     const centerX=(w-1)/2, centerY=(h-1)/2;
@@ -940,6 +957,9 @@
         // Skip if canvas already has the correct color
         if(state.skipCorrectColors && isCanvasColorCorrect(c.x, c.y, best.rgb)) {
           state.skippedCorrectCount++;
+          if(state.skippedCorrectCount <= 5) { // Log first 5 skips for debugging
+            U.log(`Skipped pixel ${state.skippedCorrectCount} at canvas coords (${c.x}, ${c.y}) - already correct color`);
+          }
           continue;
         }
         
@@ -956,6 +976,7 @@
     setStatus(t(statusKey, statusParams)); 
     
     // Log optimization details
+    U.log(`Queue built: ${state.queue.length} pixels queued, ${state.skippedCorrectCount} pixels skipped (optimization: ${state.skipCorrectColors ? 'ON' : 'OFF'})`);
     if(state.skipCorrectColors && state.skippedCorrectCount > 0) {
       U.log(`Color optimization: skipped ${state.skippedCorrectCount} pixels that already had correct colors (tolerance: ${state.colorTolerance})`);
     }
